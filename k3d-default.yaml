@@ -1,0 +1,35 @@
+---
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: kube-login-integration
+servers: 1
+agents: 0
+image: docker.io/rancher/k3s:v1.30.6-k3s1
+volumes:
+  - volume: /home/flemis/codes/kube-login-integration/root-ca.pem:/etc/ca-certificates/keycloak/root-ca.pem
+    nodeFilters:
+      - server:0
+      - agent:*
+ports:
+  - port: 80:80
+    nodeFilters:
+      - loadbalancer
+  - port: 443:443
+    nodeFilters:
+      - loadbalancer
+options:
+  k3s:
+    extraArgs:
+      - arg: --kube-apiserver-arg=oidc-issuer-url=https://keycloak.k3d.cluster/auth/realms/my-org-realm
+        nodeFilters:
+          - server:*
+      - arg: --kube-apiserver-arg=oidc-client-id=kube-login
+        nodeFilters:
+          - server:*
+      - arg: --kube-apiserver-arg=oidc-username-claim=email
+        nodeFilters:
+          - server:*
+      - arg: --kube-apiserver-arg=oidc-groups-claim=groups
+        nodeFilters:
+          - server:*
