@@ -1,0 +1,28 @@
+auth:
+  createAdminUser: true
+  adminUser: admin
+  adminPassword: admin
+  managementUser: manager
+  managementPassword: manager
+proxyAddressForwarding: true
+ingress:
+  enabled: true
+  hostname: keycloak.k3d.cluster
+  tls: true
+  ingressClassName: traefik
+  extraTls:
+    - hosts:
+        - keycloak.k3d.cluster
+      secretName: keycloak.k3d.cluster-prod-tls
+resourcesPreset: large
+extraEnvVars:
+  - name: KEYCLOAK_EXTRA_ARGS
+    value: "--import-realm"
+keycloak:
+  volumes:
+    - /opt/keycloak-configs:/opt/bitnami/keycloak/data/import
+postgresql:
+  enabled: true
+  postgresqlPassword: password
+  auth:
+    password: password
