@@ -161,14 +161,14 @@ tasks:
         ADMIN_GROUP_ID=$(curl --silent --insecure -X GET "{{.KC_URL}}/admin/realms/{{.REALM}}/groups?q={{.GROUP_ADMIN_NAME}}" \
         -H "Authorization: Bearer $ACCESS_TOKEN" | jq -r '.[0].id')
 
-        DEV_GROUP_ID=$(curl --silent --insecure -X GET "{{.KC_URL}}/admin/realms/{{.REALM}}/groups?q={{.GROUP_DEV_NAME}}" \
+        DEV_GROUP_ID=$(curl --silent --insecure -X GET "{{.KC_URL}}/admin/realms/{{.REALM}}/groups?search={{.GROUP_DEV_NAME}}" \
         -H "Authorization: Bearer $ACCESS_TOKEN" | jq -r '.[0].id')
 
-        echo "Assigning user {{.USER1_USERNAME}} to group {{.GROUP_ADMIN_NAME}}"
+        echo "Assigning user {{.USER1_USERNAME}} to group $ADMIN_GROUP_ID"
         curl --silent --insecure -X PUT "{{.KC_URL}}/admin/realms/{{.REALM}}/users/$USER1_ID/groups/$ADMIN_GROUP_ID" \
         -H "Authorization: Bearer $ACCESS_TOKEN"
 
-        echo "Assigning user {{.USER2_USERNAME}} to group {{.GROUP_DEV_NAME}}"
+        echo "Assigning user {{.USER2_USERNAME}} to group $DEV_GROUP_ID"
         curl --silent --insecure -X PUT "{{.KC_URL}}/admin/realms/{{.REALM}}/users/$USER2_ID/groups/$DEV_GROUP_ID" \
         -H "Authorization: Bearer $ACCESS_TOKEN"
 
@@ -179,3 +179,7 @@ tasks:
   change-context-to-use-oidc-user:
     desc: Change context to use oidc user
     cmd: kubectl config set-context --current --user=oidc
+
+  clean-auth-context:
+    desc: Clean auth context
+    cmd: kubectl oidc-login clean
