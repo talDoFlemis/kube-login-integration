@@ -6,8 +6,10 @@ metadata:
 servers: 1
 agents: 0
 image: docker.io/rancher/k3s:v1.30.6-k3s1
+subnet: "172.24.0.0/16"
 volumes:
-  - volume: /home/flemis/codes/kube-login-integration/root-ca.pem:/etc/ca-certificates/keycloak/root-ca.pem
+  # Change to the path of your root-ca.pem file
+  - volume: /home/flemis/codes/kube-login-integration/root-ca.pem:/etc/ssl/certs/keycloak-ca.pem
     nodeFilters:
       - server:0
       - agent:*
@@ -18,10 +20,14 @@ ports:
   - port: 443:443
     nodeFilters:
       - loadbalancer
+hostAliases:
+  - ip: 172.24.0.1
+    hostnames:
+      - keycloak.host.k3d.internal
 options:
   k3s:
     extraArgs:
-      - arg: --kube-apiserver-arg=oidc-issuer-url=https://keycloak.host.k3d.internal/auth/realms/my-org-realm
+      - arg: --kube-apiserver-arg=oidc-issuer-url=https://keycloak.host.k3d.internal/realms/my-org-realm
         nodeFilters:
           - server:*
       - arg: --kube-apiserver-arg=oidc-client-id=kube-login
