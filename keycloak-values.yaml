@@ -7,13 +7,13 @@ auth:
 proxyAddressForwarding: true
 ingress:
   enabled: true
-  hostname: keycloak.k3d.cluster
+  hostname: keycloak.host.k3d.internal
   tls: true
   ingressClassName: traefik
   extraTls:
     - hosts:
-        - keycloak.k3d.cluster
-      secretName: keycloak.k3d.cluster-prod-tls
+        - keycloak.host.k3d.internal
+      secretName: keycloak.host.k3d.internal-prod-tls
 resourcesPreset: large
 extraEnvVars:
   - name: KEYCLOAK_EXTRA_ARGS

@@ -21,7 +21,7 @@ ports:
 options:
   k3s:
     extraArgs:
-      - arg: --kube-apiserver-arg=oidc-issuer-url=https://keycloak.k3d.cluster/auth/realms/my-org-realm
+      - arg: --kube-apiserver-arg=oidc-issuer-url=https://keycloak.host.k3d.internal/auth/realms/my-org-realm
         nodeFilters:
           - server:*
       - arg: --kube-apiserver-arg=oidc-client-id=kube-login
