@@ -8,6 +8,10 @@ vars:
   INSECURE_FLAG: "-k"
   USER1_USERNAME: "john.admin@flemis.cloud"
   USER2_USERNAME: "junior.developer@flemis.cloud"
+  USER1_FIRST_NAME: "John"
+  USER1_LAST_NAME: "Admin"
+  USER2_FIRST_NAME: "Junior"
+  USER2_LAST_NAME: "Developer"
   USER_PASSWORD: "password"
   GROUP_ADMIN_NAME: "admin-from-keycloak"
   GROUP_DEV_NAME: "developer-from-keycloak"
@@ -25,6 +29,8 @@ tasks:
       - task: create-user-john
       - task: create-user-junior
       - task: assign-groups
+      - task: add-oidc-login
+      - task: change-context-to-use-oidc-user
 
   cleanup:
     cmds:
@@ -96,7 +102,7 @@ tasks:
         curl --silent --insecure -X POST "{{.KC_URL}}/admin/realms/{{.REALM}}/users" \
         -H "Authorization: Bearer $ACCESS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"username\": \"{{.USER1_USERNAME}}\", \"email\": \"{{.USER1_USERNAME}}\", \"enabled\": true}"
+        -d "{\"username\": \"{{.USER1_USERNAME}}\", \"email\": \"{{.USER1_USERNAME}}\", \"firstName\": \"{{.USER1_FIRST_NAME}}\", \"lastName\": \"{{.USER1_LAST_NAME}}\", \"enabled\": true}"
 
         USER_ID=$(curl --silent --insecure -X GET "{{.KC_URL}}/admin/realms/{{.REALM}}/users?username={{.USER1_USERNAME}}" \
         -H "Authorization: Bearer $ACCESS_TOKEN" | jq -r '.[0].id')
@@ -107,6 +113,12 @@ tasks:
         -H "Content-Type: application/json" \
         -d "{\"type\": \"password\", \"value\": \"{{.USER_PASSWORD}}\", \"temporary\": false}"
 
+        echo "Verifying email for {{.USER1_USERNAME}} (ID: $USER_ID)"
+        curl -s {{.INSECURE_FLAG}} -X PUT "{{.KC_URL}}/admin/realms/{{.REALM}}/users/$USER_ID" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d '{"emailVerified": true}'
+
   create-user-junior:
     desc: Create junior.developer.flemis.cloud and set password.
     cmds:
@@ -116,7 +128,7 @@ tasks:
         curl --silent --insecure -X POST "{{.KC_URL}}/admin/realms/{{.REALM}}/users" \
         -H "Authorization: Bearer $ACCESS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"username\": \"{{.USER2_USERNAME}}\", \"email\": \"{{.USER2_USERNAME}}\", \"enabled\": true}"
+        -d "{\"username\": \"{{.USER2_USERNAME}}\", \"email\": \"{{.USER2_USERNAME}}\", \"firstName\": \"{{.USER2_FIRST_NAME}}\", \"lastName\": \"{{.USER2_LAST_NAME}}\", \"enabled\": true}"
 
         USER_ID=$(curl --silent --insecure -X GET "{{.KC_URL}}/admin/realms/{{.REALM}}/users?username={{.USER2_USERNAME}}" \
         -H "Authorization: Bearer $ACCESS_TOKEN" | jq -r '.[0].id')
@@ -126,6 +138,12 @@ tasks:
         -H "Authorization: Bearer $ACCESS_TOKEN" \
         -H "Content-Type: application/json" \
         -d "{\"type\": \"password\", \"value\": \"{{.USER_PASSWORD}}\", \"temporary\": false}"
+
+        echo "Verifying email for {{.USER1_USERNAME}} (ID: $USER_ID)"
+        curl -s {{.INSECURE_FLAG}} -X PUT "{{.KC_URL}}/admin/realms/{{.REALM}}/users/$USER_ID" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d '{"emailVerified": true}'
 
   assign-groups:
     desc: Assign users to their respective groups.
@@ -154,7 +172,10 @@ tasks:
         curl --silent --insecure -X PUT "{{.KC_URL}}/admin/realms/{{.REALM}}/users/$USER2_ID/groups/$DEV_GROUP_ID" \
         -H "Authorization: Bearer $ACCESS_TOKEN"
 
-  login:
-    desc: Login as john.admin@flemis.cloud.
-    cmds:
-      - kubectl oidc-login setup --oidc-issuer-url={{.KC_URL}}/auth/realms/my-org-realm --oidc-client-id=kube-login
+  add-oidc-login:
+    desc: Add oidc-login
+    cmd: kubectl config set-credentials oidc --exec-interactive-mode=Never --exec-api-version=client.authentication.k8s.io/v1 --exec-command=kubectl --exec-arg=oidc-login --exec-arg=get-token --exec-arg=--oidc-issuer-url={{.KC_URL}}/realms/my-org-realm --exec-arg=--oidc-client-id=kube-login --exec-arg=--oidc-extra-scope=email --exec-arg=--insecure-skip-tls-verify --exec-arg=--oidc-pkce-method=S256
+
+  change-context-to-use-oidc-user:
+    desc: Change context to use oidc user
+    cmd: kubectl config set-context --current --user=oidc
