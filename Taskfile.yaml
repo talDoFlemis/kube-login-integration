@@ -1,0 +1,160 @@
+version: "3"
+
+vars:
+  KC_URL: "https://keycloak.host.k3d.internal"
+  REALM: "my-org-realm"
+  ADMIN_USER: "admin"
+  ADMIN_PASS: "admin"
+  INSECURE_FLAG: "-k"
+  USER1_USERNAME: "john.admin@flemis.cloud"
+  USER2_USERNAME: "junior.developer@flemis.cloud"
+  USER_PASSWORD: "password"
+  GROUP_ADMIN_NAME: "admin-from-keycloak"
+  GROUP_DEV_NAME: "developer-from-keycloak"
+
+tasks:
+  default:
+    cmds:
+      - task: generate-ca-cert
+      - task: create-cluster
+      - task: install-keycloak
+      - task: generate-keycloak-tls-certificate
+      - task: apply-roles
+      - task: get-access-token
+      - task: create-realm
+      - task: create-user-john
+      - task: create-user-junior
+      - task: assign-groups
+
+  cleanup:
+    cmds:
+      - task: delete-cluster
+      - kubectl oidc-login clean
+
+  generate-ca-cert:
+    cmds:
+      - openssl genrsa -out root-ca-key.pem 2048
+      - openssl req -x509 -new -nodes -key root-ca-key.pem -days 3650 -sha256 -out root-ca.pem -subj "/CN=kube-ca"
+
+  create-cluster:
+    cmds:
+      - k3d cluster create --config k3d-default.yaml
+
+  delete-cluster:
+    cmds:
+      - k3d cluster delete kube-login-integration
+
+  install-keycloak:
+    cmds:
+      - helm repo add bitnami https://charts.bitnami.com/bitnami
+      - helm repo update
+      - helm upgrade my-keycloak bitnami/keycloak --install --namespace sso --wait --create-namespace --version 25.0.2 -f ./keycloak-values.yaml --debug
+
+  generate-keycloak-tls-certificate:
+    cmds:
+      - openssl genrsa -out key.pem 2048
+      - openssl req -new -key key.pem -out csr.pem -subj "/CN=kube-ca" -addext "subjectAltName = DNS:keycloak.host.k3d.internal" -sha256 -config ./req.conf
+      - openssl x509 -req -in csr.pem -CA root-ca.pem -CAkey root-ca-key.pem -CAcreateserial -sha256 -out cert.pem -days 3650 -extensions v3_req -extfile req.conf
+      - kubectl create secret tls -n sso keycloak.host.k3d.internal-prod-tls --cert=cert.pem --key=key.pem
+
+  apply-roles:
+    cmds:
+      - kubectl apply -f manifests/role.yaml
+
+  get-access-token:
+    desc: Obtain an admin access token from the master realm.
+    cmds:
+      - |
+        echo "Obtaining access token..."
+        ACCESS_TOKEN=$(curl --silent --insecure -X POST "{{.KC_URL}}/realms/master/protocol/openid-connect/token" \
+        -H "Content-Type: application/x-www-form-urlencoded" \
+        -d "grant_type=password" \
+        -d "client_id=admin-cli" \
+        -d "username={{.ADMIN_USER}}" \
+        -d "password={{.ADMIN_PASS}}" | jq -r .access_token)
+        echo "Access Token obtained."
+        echo $ACCESS_TOKEN > .access_token
+    silent: true
+
+  create-realm:
+    desc: Create the my-org-realm from a JSON file.
+    cmds:
+      - |
+        echo "Creating realm {{.REALM}} from JSON file..."
+        ACCESS_TOKEN=$(cat .access_token)
+        curl --silent {{.INSECURE_FLAG}} -X POST "{{.KC_URL}}/admin/realms" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" \
+        -H "Content-Type: application/json" \
+        --data-binary "@my-org-realm.json"
+
+  create-user-john:
+    desc: Create john.admin@flemis.cloud and set password.
+    cmds:
+      - |
+        echo "Creating user {{.USER1_USERNAME}}..."
+        ACCESS_TOKEN=$(cat .access_token)
+        curl --silent --insecure -X POST "{{.KC_URL}}/admin/realms/{{.REALM}}/users" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "{\"username\": \"{{.USER1_USERNAME}}\", \"email\": \"{{.USER1_USERNAME}}\", \"enabled\": true}"
+
+        USER_ID=$(curl --silent --insecure -X GET "{{.KC_URL}}/admin/realms/{{.REALM}}/users?username={{.USER1_USERNAME}}" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" | jq -r '.[0].id')
+
+        echo "Setting password for user ID $USER_ID..."
+        curl --silent --insecure -X PUT "{{.KC_URL}}/admin/realms/{{.REALM}}/users/$USER_ID/reset-password" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "{\"type\": \"password\", \"value\": \"{{.USER_PASSWORD}}\", \"temporary\": false}"
+
+  create-user-junior:
+    desc: Create junior.developer.flemis.cloud and set password.
+    cmds:
+      - |
+        echo "Creating user {{.USER2_USERNAME}}..."
+        ACCESS_TOKEN=$(cat .access_token)
+        curl --silent --insecure -X POST "{{.KC_URL}}/admin/realms/{{.REALM}}/users" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "{\"username\": \"{{.USER2_USERNAME}}\", \"email\": \"{{.USER2_USERNAME}}\", \"enabled\": true}"
+
+        USER_ID=$(curl --silent --insecure -X GET "{{.KC_URL}}/admin/realms/{{.REALM}}/users?username={{.USER2_USERNAME}}" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" | jq -r '.[0].id')
+
+        echo "Setting password for user ID $USER_ID..."
+        curl --silent --insecure -X PUT "{{.KC_URL}}/admin/realms/{{.REALM}}/users/$USER_ID/reset-password" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "{\"type\": \"password\", \"value\": \"{{.USER_PASSWORD}}\", \"temporary\": false}"
+
+  assign-groups:
+    desc: Assign users to their respective groups.
+    cmds:
+      - |
+        echo "Assigning users to groups..."
+        ACCESS_TOKEN=$(cat .access_token)
+
+        USER1_ID=$(curl --silent --insecure -X GET "{{.KC_URL}}/admin/realms/{{.REALM}}/users?username={{.USER1_USERNAME}}" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" | jq -r '.[0].id')
+
+        USER2_ID=$(curl --silent --insecure -X GET "{{.KC_URL}}/admin/realms/{{.REALM}}/users?username={{.USER2_USERNAME}}" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" | jq -r '.[0].id')
+
+        ADMIN_GROUP_ID=$(curl --silent --insecure -X GET "{{.KC_URL}}/admin/realms/{{.REALM}}/groups?q={{.GROUP_ADMIN_NAME}}" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" | jq -r '.[0].id')
+
+        DEV_GROUP_ID=$(curl --silent --insecure -X GET "{{.KC_URL}}/admin/realms/{{.REALM}}/groups?q={{.GROUP_DEV_NAME}}" \
+        -H "Authorization: Bearer $ACCESS_TOKEN" | jq -r '.[0].id')
+
+        echo "Assigning user {{.USER1_USERNAME}} to group {{.GROUP_ADMIN_NAME}}"
+        curl --silent --insecure -X PUT "{{.KC_URL}}/admin/realms/{{.REALM}}/users/$USER1_ID/groups/$ADMIN_GROUP_ID" \
+        -H "Authorization: Bearer $ACCESS_TOKEN"
+
+        echo "Assigning user {{.USER2_USERNAME}} to group {{.GROUP_DEV_NAME}}"
+        curl --silent --insecure -X PUT "{{.KC_URL}}/admin/realms/{{.REALM}}/users/$USER2_ID/groups/$DEV_GROUP_ID" \
+        -H "Authorization: Bearer $ACCESS_TOKEN"
+
+  login:
+    desc: Login as john.admin@flemis.cloud.
+    cmds:
+      - kubectl oidc-login setup --oidc-issuer-url={{.KC_URL}}/auth/realms/my-org-realm --oidc-client-id=kube-login
